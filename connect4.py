@@ -31,7 +31,7 @@ BOT_ROSTER = [
         "id": "nobita",
         "name": "Nobita",
         "difficulty": "easy",
-        "label": "Nobita (Easy)",
+        "label": "Nobita",
         "color": (245, 198, 68),
         "prefix": "nobita",
         "trash_talk": [
@@ -63,7 +63,7 @@ BOT_ROSTER = [
         "id": "shinchan",
         "name": "Shin Chan",
         "difficulty": "medium",
-        "label": "Shin Chan (Medium)",
+        "label": "Shin Chan",
         "color": (245, 195, 65),
         "prefix": "shinchan",
         "trash_talk": [
@@ -95,7 +95,7 @@ BOT_ROSTER = [
         "id": "lakshya",
         "name": "Lakshya",
         "difficulty": "impossible",
-        "label": "Lakshya (Impossible)",
+        "label": "Lakshya",
         "color": (92, 168, 255),
         "prefix": "lakshya",
         "trash_talk": [
@@ -133,7 +133,8 @@ EMPTY = 0
 RED = 1
 YELLOW = 2
 
-ASSETS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+ASSETS_DIR = os.path.join(BASE_DIR, "assets")
 
 BG_COLOR = (26, 25, 23)
 PANEL_COLOR = (34, 33, 30)
@@ -185,13 +186,35 @@ def load_font(size, bold=False, filename="sunghyun-sans.ttf"):
     font.set_bold(bold)
     return font
 
+def find_asset_image(stem):
+    # Matches stem.png, stem.jpg, stem.jpeg, stem.webp (case-insensitive)
+    for fname in os.listdir(ASSETS_DIR):
+        name, ext = os.path.splitext(fname)
+        if name.lower() == stem.lower() and ext.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+            return os.path.join(ASSETS_DIR, fname)
+    raise FileNotFoundError(f"Missing image in assets/: {stem}.(png/jpg/jpeg/webp)")
+
 
 def load_badge_icons(badge_size):
     icons = {}
     for label, meta in CLASSIFICATIONS.items():
-        img = pygame.image.load(asset_path(meta["file"])).convert_alpha()
+        stem = os.path.splitext(meta["file"])[0]
+        img = pygame.image.load(find_asset_image(stem)).convert_alpha()
         icons[label] = pygame.transform.smoothscale(img, (badge_size, badge_size))
     return icons
+
+
+def load_bot_avatars(small_size, large_size):
+    avatars = {}
+    for bot in BOT_ROSTER:
+        bid = bot["id"]
+        prefix = bot["prefix"]
+        avatars[bid] = {"small": {}, "large": {}}
+        for mood in ("normal", "trash", "sweet"):
+            raw = pygame.image.load(find_asset_image(f"{prefix}_{mood}")).convert_alpha()
+            avatars[bid]["small"][mood] = make_rounded_square(raw, small_size, 10)
+            avatars[bid]["large"][mood] = make_rounded_square(raw, large_size, 15)
+    return avatars
 
 
 def make_rounded_square(raw_img, size, radius):
@@ -206,19 +229,6 @@ def make_rounded_square(raw_img, size, radius):
     pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, size, size), border_radius=radius)
     cropped.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
     return cropped
-
-
-def load_bot_avatars(small_size, large_size):
-    avatars = {}
-    for bot in BOT_ROSTER:
-        bid = bot["id"]
-        prefix = bot["prefix"]
-        avatars[bid] = {"small": {}, "large": {}}
-        for mood in ("normal", "trash", "sweet"):
-            raw = pygame.image.load(asset_path(f"{prefix}_{mood}.png")).convert_alpha()
-            avatars[bid]["small"][mood] = make_rounded_square(raw, small_size, 10)
-            avatars[bid]["large"][mood] = make_rounded_square(raw, large_size, 15)
-    return avatars
 
 
 def make_disc_sprites(radius):
@@ -520,7 +530,7 @@ class Game:
         self.engine = Engine()
         self.screen_mode = "menu"
         self.mode = "bot"
-        self.bot_index = 1  # Shin Chan (Medium)
+        self.bot_index = None
         self.next_starter = RED
         self.red_wins = 0
         self.yellow_wins = 0
@@ -531,7 +541,13 @@ class Game:
 
     @property
     def current_bot(self):
-        return BOT_ROSTER[self.bot_index]
+        return BOT_ROSTER[self.bot_index] if self.bot_index is not None else BOT_ROSTER[1]
+
+    def get_names(self):
+        if self.mode == "bot":
+            name = self.current_bot["name"] if self.bot_index is not None else "Bot"
+            return ("You", name)
+        return ("Red", "Yellow")
 
     def reset_match(self):
         self.board = create_board()
@@ -586,6 +602,8 @@ class Game:
         self.reset_match()
 
     def start_new_game(self):
+        if self.mode == "bot" and self.bot_index is None:
+            return
         self.reset_match()
         self.state = "playing"
         self.match_starter = self.next_starter
@@ -602,9 +620,6 @@ class Game:
 
     def is_bot_turn(self):
         return self.mode == "bot" and self.turn == YELLOW
-
-    def get_names(self):
-        return ("You", self.current_bot["name"]) if self.mode == "bot" else ("Red", "Yellow")
 
     def maybe_update_bot_chat(self, bot_score):
         if self.mode != "bot" or bot_score is None:
@@ -691,8 +706,8 @@ class Game:
 
         if self.screen_mode == "menu":
             if L.menu_play_rect.collidepoint(pos):
+                self.reset_match()
                 self.screen_mode = "game"
-                self.start_new_game()
             elif L.menu_quit_rect.collidepoint(pos):
                 pygame.quit()
                 sys.exit()
@@ -749,8 +764,8 @@ class Game:
             return
 
         if self.screen_mode == "menu" and key in (pygame.K_RETURN, pygame.K_SPACE):
+            self.reset_match()
             self.screen_mode = "game"
-            self.start_new_game()
             return
 
         if self.state == "reviewing" and self.review_data is not None:
@@ -854,7 +869,7 @@ class Game:
 
     def get_status(self):
         if self.state == "waiting":
-            return "Ready • Press Start Game", WHITE
+            return "Press Start Game", WHITE
         if self.state == "playing":
             if self.is_bot_turn():
                 return f"{self.current_bot['name']} is thinking...", YELLOW_COLOR
@@ -875,6 +890,37 @@ def blit_disc(surface, piece, center, disc_sprites):
     sprite = disc_sprites[piece]
     surface.blit(sprite, sprite.get_rect(center=center))
 
+
+def draw_arrow(surface, center, direction, color, size=8, width=3):
+    # direction: "left" or "right"
+    cx, cy = center
+    sign = -1 if direction == "left" else 1
+    tip = (cx + sign * size, cy)
+    shaft_end = (cx - sign * size, cy)
+    top_wing = (cx + sign * (size - 6), cy - 6)
+    bot_wing = (cx + sign * (size - 6), cy + 6)
+
+    pygame.draw.line(surface, color, shaft_end, tip, width)
+    pygame.draw.line(surface, color, top_wing, tip, width)
+    pygame.draw.line(surface, color, bot_wing, tip, width)
+
+
+def draw_nav_button(surface, rect, label, direction, mouse_pos, font):
+    fill = SURFACE_HOVER if rect.collidepoint(mouse_pos) else SURFACE_ALT
+    pygame.draw.rect(surface, fill, rect, border_radius=10)
+
+    txt_img = font.render(label, True, WHITE)
+    gap = 8
+    arrow_w = 16
+    total_w = txt_img.get_width() + gap + arrow_w
+    start_x = rect.centerx - total_w // 2
+
+    if direction == "left":
+        draw_arrow(surface, (start_x + arrow_w // 2, rect.centery), "left", WHITE, size=7, width=2)
+        surface.blit(txt_img, txt_img.get_rect(midleft=(start_x + arrow_w + gap, rect.centery)))
+    else:
+        surface.blit(txt_img, txt_img.get_rect(midleft=(start_x, rect.centery)))
+        draw_arrow(surface, (start_x + txt_img.get_width() + gap + arrow_w // 2, rect.centery), "right", WHITE, size=7, width=2)
 
 def draw_text(surface, text, font, color, center):
     img = font.render(text, True, color)
@@ -975,7 +1021,7 @@ def draw_board_and_coordinates(surface, game, static_bg, board_overlay, mouse_po
 
     back_fill = SURFACE_HOVER if L.back_btn_rect.collidepoint(mouse_pos) else SURFACE_COLOR
     pygame.draw.rect(surface, back_fill, L.back_btn_rect, border_radius=12)
-    draw_text(surface, "←", fonts["big"], WHITE, L.back_btn_rect.center)
+    draw_arrow(surface, L.back_btn_rect.center, "left", WHITE, size=9, width=3)
 
     active_board = game.review_board if (game.state == "reviewing" and game.review_board is not None) else game.board
 
@@ -1047,11 +1093,12 @@ def draw_sidebar(surface, game, mouse_pos, fonts, icons, avatars):
     pygame.draw.rect(surface, PANEL_COLOR, (L.game_area_w, 0, L.panel_w, L.h))
     pygame.draw.line(surface, DIVIDER_COLOR, (L.game_area_w, 0), (L.game_area_w, L.h), 1)
 
-    title_img = fonts["title"].render("Connect Four", True, WHITE)
+    title_img = fonts["title"].render("M4ke", True, WHITE)
     surface.blit(title_img, (L.px, 22))
-    sub = f"Playing {game.current_bot['label']}" if game.mode == "bot" else "Pass & Play • Two Players"
-    sub_img = fonts["small"].render(sub, True, MUTED)
-    surface.blit(sub_img, (L.px, 56))
+    
+    # sub = f"Playing {game.current_bot['label']}" if game.mode == "bot" else "Pass & Play • Two Players"
+    # sub_img = fonts["small"].render(sub, True, MUTED)
+    # surface.blit(sub_img, (L.px, 56))
 
     mode_items = [
         ("bot", "vs Bot", L.mode_bot_rect),
@@ -1079,8 +1126,14 @@ def draw_sidebar(surface, game, mouse_pos, fonts, icons, avatars):
     else:
         draw_match_sidebar(surface, game, top_y, mouse_pos, fonts, avatars)
 
+    can_start = not (game.mode == "bot" and game.bot_index is None)
+    if not can_start:
+        btn_color = SURFACE_ALT
+    else:
+        btn_color = GREEN_LIGHT if L.main_btn_rect.collidepoint(mouse_pos) else GREEN
+
     label = "Start Game" if game.state == "waiting" else ("New Game" if game.state == "playing" else "Play Again")
-    btn_color = GREEN_LIGHT if L.main_btn_rect.collidepoint(mouse_pos) else GREEN
+    # btn_color = GREEN_LIGHT if L.main_btn_rect.collidepoint(mouse_pos) else GREEN
     pygame.draw.rect(surface, GREEN_DARK, L.main_btn_rect.move(0, 4), border_radius=12)
     pygame.draw.rect(surface, btn_color, L.main_btn_rect, border_radius=12)
     draw_text(surface, label, fonts["big"], WHITE, L.main_btn_rect.center)
@@ -1110,9 +1163,9 @@ def draw_match_sidebar(surface, game, top_y, mouse_pos, fonts, avatars):
         diff_img = fonts["tiny"].render(f"{bot['difficulty'].upper()} BOT", True, bot["color"])
         surface.blit(diff_img, (text_x, top_y + 46))
 
-        mood_tag = {"normal": "Focused", "trash": "Trash Talking", "sweet": "Impressed"}[game.bot_mood]
-        mood_img = fonts["micro"].render(f"• {mood_tag}", True, MUTED)
-        surface.blit(mood_img, (text_x, top_y + 66))
+        # mood_tag = {"normal": "Focused", "trash": "Trash Talking", "sweet": "Impressed"}[game.bot_mood]
+        # mood_img = fonts["micro"].render(f"• {mood_tag}", True, MUTED)
+        # surface.blit(mood_img, (text_x, top_y + 66))
 
         div_y = top_y + 20 + av_size + 16
         pygame.draw.line(surface, DIVIDER_COLOR, (L.px + 20, div_y), (L.px + L.pw - 20, div_y), 1)
@@ -1135,7 +1188,6 @@ def draw_match_sidebar(surface, game, top_y, mouse_pos, fonts, avatars):
         pygame.draw.rect(surface, SURFACE_COLOR, hero_rect, border_radius=12)
         status_txt, color = game.get_status()
         draw_text(surface, status_txt, fonts["big"], color, (L.panel_cx, top_y + 34))
-        draw_text(surface, "Two players, one screen", fonts["small"], MUTED, (L.panel_cx, top_y + 68))
 
         score_y = top_y + 112
         score_rect = pygame.Rect(L.px, score_y, L.pw, 96)
@@ -1223,10 +1275,8 @@ def draw_review_sidebar(surface, game, top_y, mouse_pos, fonts, icons):
         body_rect = pygame.Rect(L.px + 18, coach_y + 82, L.pw - 36, 72)
         draw_wrapped_text(surface, entry["comment"], fonts["small"], WHITE, body_rect, line_height=20)
 
-    for rect, text in ((L.prev_btn_rect, "← Prev"), (L.next_btn_rect, "Next →")):
-        fill = SURFACE_HOVER if rect.collidepoint(mouse_pos) else SURFACE_ALT
-        pygame.draw.rect(surface, fill, rect, border_radius=10)
-        draw_text(surface, text, fonts["small_bold"], WHITE, rect.center)
+    draw_nav_button(surface, L.prev_btn_rect, "Prev", "left", mouse_pos, fonts["small_bold"])
+    draw_nav_button(surface, L.next_btn_rect, "Next", "right", mouse_pos, fonts["small_bold"])
 
 
 def draw_confetti(surface, game):
